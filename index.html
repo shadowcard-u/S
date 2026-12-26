@@ -364,8 +364,8 @@ input.bad{outline:3px solid #ff6b6b;background:#5a2440}
 <p id="msg" role="status"></p>
 </div></section>
 <section id="game" class="hide">
-<div id="bar">Room <b id="room"></b> <button id="share">Copy invite</button><button id="mic">Turn mic on</button><button id="snd">Mute audio</button><button id="quit">Leave game</button></div>
-<div id="turn" role="status"></div><p id="net" role="status"></p>
+<div id="bar">Room <b id="room"></b> <button id="share">Copy invite</button><button id="mic">Turn mic on</button><button id="talk">🗣 Voice message</button><button id="snd">Mute audio</button><button id="quit">Leave game</button></div>
+<div id="turn" role="status"></div><p id="voice" role="status"></p><p id="net" role="status"></p>
 <div id="table"><div id="felt"></div><div id="mid"><span id="dir"></span><button id="deck" class="card back">Draw</button><div id="pile"></div></div><div id="seats"></div></div>
 <p id="info" role="status"></p>
 <div id="watchers"></div>
@@ -424,6 +424,7 @@ function connect(name,host,pid){
         else if(m.state)promote(m.state,m.term);
       }
     }
+    else if(m.type==='clip')playClip(m);
     else if(m.type==='offer')answer(m);
     else if(m.type==='answer')out[m.from]?.setRemoteDescription(m.sdp).catch(()=>{});
     else if(topic===root+'h')hostGot(m);
@@ -868,6 +869,56 @@ function hear(id,stream){
   let a=document.getElementById('a'+id);
   if(!a){a=document.createElement('audio');a.id='a'+id;a.autoplay=true;$('voices').append(a)}
   a.srcObject=stream;a.muted=muted;a.play().catch(()=>$('info').textContent='Tap "Mute audio" twice to hear voices.');
+}
+let meter=null;
+function voiceStatus(){
+  if(!mic||!view)return;
+  if(!meter){meter=actx.createAnalyser();meter.fftSize=256;actx.createMediaStreamSource(mic).connect(meter)}
+  actx.resume();
+  const d=new Uint8Array(meter.fftSize);meter.getByteTimeDomainData(d);
+  const level=Math.min(5,Math.ceil(d.reduce((m,x)=>Math.max(m,Math.abs(x-128)),0)/10));
+  const on=mic.getTracks()[0].enabled,ids=view.players.concat(view.watch).map(p=>p.id).filter(id=>id!==me&&!isBot(id));
+  const ok=ids.filter(id=>out[id]?.connectionState==='connected').length;
+  const failed=ids.some(id=>out[id]?.connectionState==='failed');
+  $('voice').textContent=(on?'🎤 '+'▮'.repeat(level)+'▯'.repeat(5-level):'🎤 muted')+' · '+
+    (!ids.length?'No friends in the room. Bots cannot hear you.':'Your voice reaches '+ok+' of '+ids.length+(failed?'. A network is blocking voice; try the same Wi-Fi.':'.'));
+}
+setInterval(voiceStatus,250);
+/* voice messages travel through the game relay */
+let rec=null;
+$('talk').onclick=async()=>{
+  if(rec){if(rec.state==='recording')rec.stop();return}
+  if(!view)return;
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];
+    const type=MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'audio/webm';
+    rec=new MediaRecorder(stream,{mimeType:type,audioBitsPerSecond:24000});
+    rec.ondataavailable=e=>parts.push(e.data);
+    const limit=setTimeout(()=>rec?.state==='recording'&&rec.stop(),10000);
+    rec.onstop=()=>{
+      clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());rec=null;$('talk').textContent='🗣 Voice message';
+      const file=new FileReader();
+      file.onload=()=>{
+        const ids=view.players.concat(view.watch).map(p=>p.id).filter(id=>id!==me&&!isBot(id));
+        if(!net.connected)return status('Not sent: you are offline.');
+        ids.forEach(id=>pub('p/'+id,{type:'clip',from:me,data:file.result.split(',')[1]}));
+        status(ids.length?'Voice message sent.':'Not sent: no friends in the room.');
+      };
+      file.readAsDataURL(new Blob(parts,{type}));
+    };
+    rec.start();$('talk').textContent='⏹ Tap to send';
+  }catch(e){rec=null;status('Could not record. Allow the microphone for this site.')}
+};
+async function playClip(m){
+  if(muted)return;
+  const name=view?.players.concat(view.watch).find(p=>p.id===m.from)?.name;
+  if(!name)return;
+  try{
+    await actx.resume();
+    const src=actx.createBufferSource();
+    src.buffer=await actx.decodeAudioData(Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)).buffer);
+    src.connect(actx.destination);src.start();status('🔊 Message from '+name);
+  }catch(e){status('A voice message from '+name+' could not be played on this phone.')}
 }
 $('mic').onclick=async()=>{
   try{
