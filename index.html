@@ -364,7 +364,7 @@ input.bad{outline:3px solid #ff6b6b;background:#5a2440}
 <p id="msg" role="status"></p>
 </div></section>
 <section id="game" class="hide">
-<div id="bar">Room <b id="room"></b> <button id="share">Copy invite</button><button id="mic">Turn mic on</button><button id="talk">🗣 Voice message</button><button id="snd">Mute audio</button><button id="quit">Leave game</button></div>
+<div id="bar">Room <b id="room"></b> <button id="share">Copy invite</button><button id="mic">Turn mic on</button><button id="talk">🗣 Voice message</button><button id="snd">Mute audio</button><button id="refresh">⟳ Refresh</button><button id="quit">Leave game</button></div>
 <div id="turn" role="status"></div><p id="voice" role="status"></p><p id="net" role="status"></p>
 <div id="table"><div id="felt"></div><div id="mid"><span id="dir"></span><button id="deck" class="card back">Draw</button><div id="pile"></div></div><div id="seats"></div></div>
 <p id="info" role="status"></p>
@@ -443,7 +443,8 @@ function connect(name,host,pid){
 }
 function status(t){$('net').textContent=t;$('msg').textContent=t}
 function enter(){$('room').textContent=code;$('start').classList.add('hide');$('game').classList.remove('hide')}
-function end(t){dead=true;net.end(true);mic?.getTracks().forEach(x=>x.stop());Object.values({...out}).concat(Object.values(inn)).forEach(c=>c.close());$('voices').replaceChildren();enter();$('game').textContent=t+' Reload the page to start again.'}
+function end(t){dead=true;net.end(true);mic?.getTracks().forEach(x=>x.stop());Object.values({...out}).concat(Object.values(inn)).forEach(c=>c.close());$('voices').replaceChildren();enter();$('game').textContent=t;const b=document.createElement('button');b.textContent='Start again';b.onclick=restart;$('game').append(document.createElement('br'),b)}
+function restart(){if(window.Android)return Android.restart();history.replaceState(null,'',location.pathname);location.reload()}
 function hostGot(m){
   if(!isHost||typeof m.id!=='string'||m.id===me)return;
   if(S.banned?.includes(m.id))return pub('p/'+m.id,{kicked:true});
@@ -787,10 +788,11 @@ function results(v){
   const again=isHost?make('button','','Play again'):make('p','','Waiting for the host to start the next game');
   if(isHost){again.disabled=v.players.length<2;again.onclick=()=>send({type:'deal'})}
   const back=make('button','','Back to table');back.onclick=()=>{closed=v.round;box.classList.add('hide')};
+  const leaveBtn=make('button','','Leave game');leaveBtn.onclick=quit;
   box.replaceChildren(make('h1','',v.over[0].name+' wins!'),
     list('This game',v.over.map((p,i)=>medal(i)+' '+p.name+(i===v.over.length-1?' (last)':''))),
     list('Overall',v.board.map((t,i)=>medal(i)+' '+t.name+': '+t.pts+' pts, '+t.wins+' wins, '+t.games+' games')),
-    again,back);
+    again,back,leaveBtn);
 }
 function closePick(){picking=null;$('picker').classList.add('hide')}
 function pick(i){
@@ -929,6 +931,7 @@ $('mic').onclick=async()=>{
 };
 $('snd').onclick=()=>{muted=!muted;document.querySelectorAll('audio').forEach(a=>{a.muted=muted;if(!muted)a.play().catch(()=>{})});$('snd').textContent=muted?'Unmute audio':'Mute audio'};
 $('quit').onclick=quit;
+$('refresh').onclick=()=>{if(confirm('Refresh the game? You can tap "Rejoin last room" afterwards.'))restart()};
 $('choose').onchange=e=>send({type:'choose',g:e.target.value});
 $('host').onclick=()=>{pendingBots=0;soloStart=false;start(true)};
 $('solo').onclick=()=>{pendingBots=soloBots;soloStart=true;start(true)};
